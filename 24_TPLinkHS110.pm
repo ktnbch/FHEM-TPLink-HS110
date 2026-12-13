@@ -193,17 +193,7 @@ sub TPLinkHS110_Get($$) {
 
 	Log3 $hash, 3, "TPLinkHS110: $name Get called. Relay state: $json->{'system'}->{'get_sysinfo'}->{'relay_state'}, RSSI: $json->{'system'}->{'get_sysinfo'}->{'rssi'}";
 
-	my $hw_ver = $json->{'system'}->{'get_sysinfo'}->{'hw_ver'};
-
-
-	if ($json->{'system'}->{'get_sysinfo'}->{'model'} eq "KP115(EU)")
-	{
-		$hw_ver = '2.0';	
-	}
-	else
-	{
-		$hw_ver = $hw_ver;
-	}
+	my $hw_ver = TPLinkHS110__hwVersion($json->{'system'}->{'get_sysinfo'});
 
 
 	my %hwMap = hwMapping();
@@ -250,13 +240,7 @@ sub TPLinkHS110_Get($$) {
 
 	# If the device is a HS110, get realtime data:
 	#  if ( 1 == 0 ) {
-	if (
-		$json->{'system'}->{'get_sysinfo'}->{'model'} eq "HS110(EU)"
-		or
-		$json->{'system'}->{'get_sysinfo'}->{'model'} eq "HS110(UK)"
-		or
-		$json->{'system'}->{'get_sysinfo'}->{'model'} eq "KP115(EU)"
-	) {
+	if (TPLinkHS110__hasEmeter($json->{'system'}->{'get_sysinfo'}->{'model'})) {
 		my $realtimejcommand = '{"emeter":{"get_realtime":{}}}';
 		my $rdata;
 		($errmsg, $rdata) = TPLinkHS110_SendCommand($hash, $realtimejcommand);
@@ -499,7 +483,7 @@ sub TPLinkHS110_Attr {
 sub encrypt {
 	my $key = 171;
 	my @string = split(//, $_[0]);
-	my $result = "\0\0\0" . chr(@string);
+	my $result = pack("N", scalar(@string));                  # 4-byte big-endian length prefix
 	foreach (@string) {
 		my $a = $key ^ ord($_);
 		$key = $a;
@@ -518,6 +502,21 @@ sub decrypt {
 		$result .= chr($a);
 	}
 	return $result;
+}
+
+# Models that deliver realtime energy data (emeter.get_realtime)
+sub TPLinkHS110__hasEmeter {
+	my ($model) = @_;
+	return 0 if (!defined($model));
+	return ($model =~ /^(HS110\((EU|UK)\)|KP115\((EU|UK)\))$/) ? 1 : 0;
+}
+
+# Hardware version used for hwMapping(). The KP115 reports hw_ver 1.0 but
+# delivers its values in mW/mV/mA/Wh like HS110 hardware version 2.0+.
+sub TPLinkHS110__hwVersion {
+	my ($sysinfo) = @_;
+	return '2.0' if (($sysinfo->{'model'} // '') =~ /^KP115\(/);
+	return $sysinfo->{'hw_ver'};
 }
 
 # mapping for different hardware versions
